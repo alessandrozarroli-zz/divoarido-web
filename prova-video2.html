@@ -174,6 +174,11 @@ async function proveAnonime() {
   titolo('2. Velocita\' reale verso Google (8 MB per volta)');
   await velocita('Intervallo a 40%', u, {}, Math.floor(dimOff * 0.4));
   await velocita('Intervallo a 70%', u, {}, Math.floor(dimOff * 0.7));
+  titolo('2b. Download diretto (drive.usercontent.google.com, senza chiave) con fetch: e\' la seconda strada del lettore');
+  const uUC = `https://drive.usercontent.google.com/download?id=${encodeURIComponent(c.id)}&export=download&confirm=t`;
+  await raffica('Diretto: piccole con Range', uUC, { Range: 'bytes=0-1' });
+  await velocita('Diretto: intervallo a 40%', uUC, {}, Math.floor(dimOff * 0.4));
+  await velocita('Diretto: intervallo a 70%', uUC, {}, Math.floor(dimOff * 0.7));
   titolo('3. Lettura come il video della pagina (API con chiave)');
   await provaVideo('Video API', u);
   titolo('4. Altri indirizzi di Google');

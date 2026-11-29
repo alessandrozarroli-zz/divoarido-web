@@ -304,6 +304,18 @@ input[data-k="spinbox"] { padding: 1px 2px; }
 .score-tv.trasp { opacity: .72; }
 .score-tv.trasp .pt { background: transparent; color: #f5c542; }
 .score-tv .lg { width: 16px; height: 16px; margin-right: 5px; flex: none; }
+/* Cartellino «Giocatore» sotto il punteggio (proposta E del 28/11/2026): uguale all'exe */
+.gioc-tv { position: absolute; z-index: 3; width: 178px; height: 38px; box-sizing: border-box; background: #0f1720; border-top: 1px solid #2b3846; font-family: Helvetica, Arial, sans-serif; color: #fff;
+  pointer-events: none; padding: 0 6px 0 10px; display: flex; flex-direction: column; justify-content: center; overflow: hidden; }
+.gioc-tv.senza-punteggio { border-top: 0; }
+.gioc-tv .bar { position: absolute; left: 0; top: 2px; bottom: 2px; width: 4px; }
+.gioc-tv .r1 { display: flex; align-items: baseline; gap: 6px; height: 19px; line-height: 19px; white-space: nowrap; overflow: hidden; }
+.gioc-tv .n { color: #f5c542; font-size: 15px; font-weight: 700; flex: none; }
+.gioc-tv .c { font-size: 14px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
+.gioc-tv .r2 { display: flex; align-items: center; justify-content: space-between; height: 17px; font-size: 11px; color: #cbd5e1; white-space: nowrap; }
+.gioc-tv .f { overflow: hidden; text-overflow: ellipsis; }
+.gioc-tv .e { font-style: normal; font-weight: 700; font-size: 11px; color: #fff; min-width: 16px; text-align: center; border-radius: 2px; padding: 0 3px; line-height: 15px; margin-left: 6px; flex: none; }
+.gioc-tv.trasp { opacity: .72; }
 /* ---- link per ospiti (fase 7) ---- */
 #link-ospiti { white-space: nowrap; }
 .lo-dlg { width: min(780px, calc(100vw - 24px)); }

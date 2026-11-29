@@ -20,6 +20,11 @@ let TIMEOUT_PEZZO = 12000;
 let UC = 'https://drive.usercontent.google.com';
 let UC_PREFERITA_FINO = 0;    // fino a quest'ora (ms) si prova per prima la seconda strada
 let HEDGE_MS = 2500;          // dopo quanto tempo senza risposta parte anche l'altra strada (in parallelo)
+// PIU' CHIAVE API (29/11/2026): il servizio puo' avere piu' chiavi (progetti Google diversi). Ogni pezzo di video parte con una chiave diversa (a turno: il carico
+// si divide) e se Google ne rifiuta una passa subito a un'altra; una chiave rifiutata resta in fondo alla lista per 10 minuti.
+const BLOCCO_CHIAVE = new Map();   // chiave -> fino a che ora (ms) e' stata rifiutata da Google
+const BLOCCO_MS = 10 * 60000;
+let GIRO_CHIAVE = 0;               // contatore del turno
 
 function fetchConTempo(url, opz, ms, esterno) {
   const ac = new AbortController();
@@ -32,7 +37,8 @@ self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 
 function impostaOspite(d) {
-  OSPITE = d && d.key ? { key: d.key, claves: d.claves || {} } : null;
+  const ks = d && Array.isArray(d.keys) && d.keys.length ? d.keys.filter(Boolean) : (d && d.key ? [d.key] : []);
+  OSPITE = ks.length ? { key: ks[0], keys: ks, claves: (d && d.claves) || {} } : null;
   if (d && d.pezzo > 0) PEZZO_OSPITE = d.pezzo;
   if (d && d.timeout > 0) TIMEOUT_PEZZO = d.timeout;
   if (d && d.uc) UC = String(d.uc).replace(/\/$/, '');
@@ -85,16 +91,89 @@ function intestazioni(t, id) {
   return t && t !== 'mock' ? { Authorization: 'Bearer ' + t } : {};
 }
 
-// Con la chiave API pubblica dell'ospite l'indirizzo porta anche «key=…»
-function conChiave(url) {
-  return OSPITE ? url + (url.includes('?') ? '&' : '?') + 'key=' + encodeURIComponent(OSPITE.key) : url;
+// Con la chiave API pubblica dell'ospite l'indirizzo porta anche «key=…» (k = la chiave scelta; senza, la prima)
+function conChiave(url, k) {
+  return OSPITE ? url + (url.includes('?') ? '&' : '?') + 'key=' + encodeURIComponent(k || OSPITE.key) : url;
+}
+
+// Chiavi dell'ospite nell'ordine in cui provarle: a turno (cosi' ogni pezzo di video usa una chiave diversa) e in fondo quelle rifiutate da poco
+function chiaviOrdinate() {
+  const k = OSPITE ? (OSPITE.keys || [OSPITE.key]) : [];
+  if (k.length <= 1) return k.slice();
+  const s = (GIRO_CHIAVE++) % k.length, ora = Date.now();
+  const a = k.slice(s).concat(k.slice(0, s));
+  return a.filter((x) => !(BLOCCO_CHIAVE.get(x) > ora)).concat(a.filter((x) => BLOCCO_CHIAVE.get(x) > ora));
+}
+function chiaveRifiutata(k) { BLOCCO_CHIAVE.set(k, Date.now() + BLOCCO_MS); }
+function chiaveBuona(k) { BLOCCO_CHIAVE.delete(k); }
+
+// Piu' strade in gara: la prima parte subito, le altre una ogni «hedgeMs» (o appena cade la precedente); vince la prima che risponde bene e le altre vengono
+// interrotte. fn(i, segnale) restituisce il risultato o null. Risolve {x, i} oppure null se nessuna strada ha funzionato.
+function corsa(n, fn, hedgeMs, esterno, inAttesa) {
+  return new Promise((fine) => {
+    const ctl = Array.from({ length: n }, () => new AbortController());
+    const daFuori = () => ctl.forEach((c) => c.abort());
+    if (esterno) { if (esterno.aborted) daFuori(); else esterno.addEventListener('abort', daFuori, { once: true }); }
+    let attivi = 0, risolto = false, prossima = 0, timer = null;
+    const pend = new Set();
+    const concludi = (res) => { if (risolto) return; risolto = true; clearTimeout(timer); fine(res); };
+    const avvia = () => {
+      if (risolto || prossima >= n) return false;
+      const i = prossima++; attivi++; pend.add(i);
+      Promise.resolve().then(() => fn(i, ctl[i].signal)).catch(() => null).then((x) => {
+        attivi--; pend.delete(i);
+        if (risolto) return;
+        if (x) { ctl.forEach((c, j) => { if (j !== i) c.abort(); }); return concludi({ x, i }); }
+        if (esterno && esterno.aborted) return concludi(null);
+        if (!avvia() && attivi === 0) concludi(null);              // questa e' caduta: subito la successiva; se non ce ne sono piu' e nessuna e' in corso, finita
+      });
+      return true;
+    };
+    const pianifica = () => { timer = setTimeout(() => { if (risolto) return; if (inAttesa) inAttesa([...pend]); if (avvia()) pianifica(); }, hedgeMs); };
+    if (n === 0) return concludi(null);
+    avvia();
+    if (n > 1) pianifica();
+  });
 }
 
 async function meta(id) {
   if (META.has(id)) return META.get(id);
   let t = await credenziali(false);
-  let r = await fetchConTempo(conChiave(`${API}/files/${id}?fields=size,mimeType,name&supportsAllDrives=true`), { headers: intestazioni(t, id) }, TIMEOUT_PEZZO);
-  if (r.status === 401 && !OSPITE) { t = await chiediToken(true); r = await fetchConTempo(`${API}/files/${id}?fields=size,mimeType,name&supportsAllDrives=true`, { headers: intestazioni(t, id) }, TIMEOUT_PEZZO); }
+  const urlMeta = `${API}/files/${id}?fields=size,mimeType,name&supportsAllDrives=true`;
+  let r;
+  if (OSPITE) {
+    // le informazioni sul video si chiedono con piu' chiavi in gara: se Google ne rifiuta una, risponde un'altra
+    const chiavi = chiaviOrdinate();
+    let ultimo = null;
+    const g = await corsa(chiavi.length, async (i, sig) => {
+      try {
+        const x = await fetchConTempo(conChiave(urlMeta, chiavi[i]), { headers: intestazioni(t, id) }, TIMEOUT_PEZZO, sig);
+        if (x.ok) { chiaveBuona(chiavi[i]); return x; }
+        chiaveRifiutata(chiavi[i]);
+        let motivo = ''; try { const j = JSON.parse(await x.text()); motivo = (j.error && j.error.message) || ''; } catch (e) {}
+        ultimo = { id, status: x.status, motivo, quando: Date.now() };
+      } catch (e) { if (!sig.aborted) { chiaveRifiutata(chiavi[i]); ultimo = { id, status: 0, motivo: String((e && e.message) || e), quando: Date.now(), eccezione: e }; } }
+      return null;
+    }, HEDGE_MS, null);
+    if (!g) {
+      // nessuna chiave ha dato le informazioni (rifiuto temporaneo, rete, errore di Google; non chiave non valida o file inesistente): la dimensione si ricava
+      // dal download diretto (Content-Range di una richiesta da 1 byte)
+      if (!ultimo || ultimo.status === 0 || ultimo.status === 403 || ultimo.status === 429 || ultimo.status >= 500) try {
+        const rk = OSPITE.claves && OSPITE.claves[id];
+        const x = await fetchConTempo(`${UC}/download?id=${encodeURIComponent(id)}&export=download&confirm=t` + (rk ? '&resourcekey=' + encodeURIComponent(rk) : ''), { headers: { Range: 'bytes=0-0' } }, TIMEOUT_PEZZO);
+        const cr = /\/(\d+)\s*$/.exec(x.headers.get('content-range') || '');
+        const html = /text\/html/i.test(x.headers.get('content-type') || '');
+        try { if (x.body && x.body.cancel) x.body.cancel(); } catch (e) {}
+        if (x.ok && !html && cr) { const mm = { size: Number(cr[1]), mimeType: 'video/mp4', name: '' }; META.set(id, mm); return mm; }
+      } catch (e) {}
+      if (ultimo && ultimo.status) { ULTIMO_ERRORE = ultimo; throw new Error('meta ' + ultimo.status); }
+      throw (ultimo && ultimo.eccezione) || new Error('nessuna risposta da Google');
+    }
+    r = g.x;
+  } else {
+    r = await fetchConTempo(urlMeta, { headers: intestazioni(t, id) }, TIMEOUT_PEZZO);
+    if (r.status === 401) { t = await chiediToken(true); r = await fetchConTempo(urlMeta, { headers: intestazioni(t, id) }, TIMEOUT_PEZZO); }
+  }
   if (!r.ok) {
     let motivo = '';
     try { const j = JSON.parse(await r.text()); motivo = (j.error && j.error.message) || ''; } catch (e) {}
@@ -137,9 +216,9 @@ async function streaming(req, id) {
   }
   if (inizio >= tot) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${tot}` } });
   if (OSPITE) fine = Math.min(fine, inizio + PEZZO_OSPITE - 1);
-  const url = conChiave(`${API}/files/${id}?alt=media&supportsAllDrives=true`);
+  const urlBase = `${API}/files/${id}?alt=media&supportsAllDrives=true`;
   let t = await credenziali(false);
-  const chiedi = (tok, sig) => fetchConTempo(url, { headers: Object.assign({ Range: `bytes=${inizio}-${fine}` }, intestazioni(tok, id)) }, TIMEOUT_PEZZO, sig || req.signal);
+  const chiedi = (tok, sig, k) => fetchConTempo(conChiave(urlBase, k), { headers: Object.assign({ Range: `bytes=${inizio}-${fine}` }, intestazioni(tok, id)) }, TIMEOUT_PEZZO, sig || req.signal);
   let r = null;
   if (OSPITE) {
     // DUE STRADE verso Google (28/11/2026): a volte Google rifiuta la lettura con la chiave API (403 con una pagina «Sorry…» senza intestazioni CORS: il browser
@@ -148,46 +227,44 @@ async function streaming(req, id) {
     const rk = OSPITE.claves && OSPITE.claves[id];
     const urlUC = `${UC}/download?id=${encodeURIComponent(id)}&export=download&confirm=t` + (rk ? '&resourcekey=' + encodeURIComponent(rk) : '');
     const chiediUC = (sig) => fetchConTempo(urlUC, { headers: { Range: `bytes=${inizio}-${fine}` } }, TIMEOUT_PEZZO, sig || req.signal);
-    const prima = Date.now() < UC_PREFERITA_FINO ? 1 : 0;
     const errori = {};
-    // Un giro: parte la strada preferita; se non ha risposto con successo entro HEDGE_MS (o e' caduta prima) parte anche l'altra, in parallelo; vince la prima
-    // che consegna il video e l'altra viene interrotta. Cosi' non si aspettano i 6-10 s con cui Google rifiuta la chiave: la pagina abbandona un video fermo
-    // dopo ~5 s e la seconda strada non avrebbe mai il tempo di essere provata (foto dell'iPad, 28/11/2026 16:58).
-    const giro = () => new Promise((fineGiro) => {
-      const ctl = [new AbortController(), new AbortController()];
-      const daFuori = () => { ctl[0].abort(); ctl[1].abort(); };
-      if (req.signal) { if (req.signal.aborted) daFuori(); else req.signal.addEventListener('abort', daFuori, { once: true }); }
-      let attivi = 0, risolto = false, avviata = [false, false], timer = null;
-      const concludi = (res) => { if (risolto) return; risolto = true; clearTimeout(timer); fineGiro(res); };
-      const avvia = (s) => {
-        if (avviata[s] || risolto) return;
-        avviata[s] = true; attivi++;
-        (async () => {
-          const x = await (s === 0 ? chiedi(t, ctl[0].signal) : chiediUC(ctl[1].signal));
+    // Un giro (29/11/2026: con piu' chiavi API): le strade sono le chiavi (a turno, quelle rifiutate da poco per ultime) e il download diretto, che sta dopo la
+    // prima o seconda chiave (o per primo se ha funzionato da poco). Parte la prima; se non ha risposto con successo entro HEDGE_MS (o e' caduta prima) parte la
+    // successiva, in parallelo; vince la prima che consegna il video e le altre vengono interrotte. Cosi' non si aspettano i 6-10 s con cui Google rifiuta una chiave:
+    // la pagina abbandona un video fermo dopo ~5 s (foto dell'iPad, 28/11/2026 16:58).
+    const ordineVie = () => {
+      const vieApi = chiaviOrdinate().map((k) => ({ k }));
+      const ora = Date.now();
+      const buone = vieApi.filter((v) => !(BLOCCO_CHIAVE.get(v.k) > ora)).length;
+      const pos = ora < UC_PREFERITA_FINO ? 0 : Math.min(2, buone);
+      return vieApi.slice(0, pos).concat([{ uc: true }], vieApi.slice(pos));
+    };
+    const giro = () => {
+      const vie = ordineVie();
+      return corsa(vie.length, async (i, sig) => {
+        const v = vie[i], tipo = v.uc ? 'u' : 'a';
+        try {
+          const x = await (v.uc ? chiediUC(sig) : chiedi(t, sig, v.k));
           const html = /text\/html/i.test(x.headers.get('content-type') || '');
-          if (x.ok && !html) return x;
+          if (x.ok && !html) { if (!v.uc) chiaveBuona(v.k); return x; }
           let motivo = '';
           if (!html) { try { const j = JSON.parse(await x.text()); motivo = (j.error && j.error.message) || ''; } catch (e) {} }
           else motivo = 'Google ha risposto con una pagina di rifiuto';
-          errori[s] = { id, status: x.status, motivo, quando: Date.now() };
-          return null;
-        })().catch((e) => { if (!(req.signal && req.signal.aborted)) errori[s] = { id, status: 0, motivo: String((e && e.message) || e), quando: Date.now() }; return null; })
-          .then((x) => {
-            attivi--;
-            if (risolto) return;
-            if (x) { ctl[1 - s].abort(); UC_PREFERITA_FINO = s === 1 ? Date.now() + 10 * 60000 : 0; concludi(x); return; }
-            if (req.signal && req.signal.aborted) return concludi(null);
-            if (!avviata[1 - s]) avvia(1 - s);                       // la prima e' caduta: subito l'altra
-            else if (attivi === 0) concludi(null);
-          });
-      };
-      avvia(prima);
-      timer = setTimeout(() => {
-        if (risolto) return;
-        if (prima === 0) UC_PREFERITA_FINO = Date.now() + 10 * 60000;    // la chiave e' lenta: per i prossimi pezzi si parte dalla strada diretta
-        avvia(1 - prima);
-      }, HEDGE_MS);
-    });
+          errori[tipo] = { id, status: x.status, motivo, quando: Date.now() };
+        } catch (e) {
+          if (!sig.aborted && !(req.signal && req.signal.aborted)) errori[tipo] = { id, status: 0, motivo: String((e && e.message) || e), quando: Date.now() };
+        }
+        if (!v.uc && !sig.aborted) chiaveRifiutata(v.k);
+        return null;
+      }, HEDGE_MS, req.signal, (inCorso) => {
+        // con una chiave sola e lenta: per i prossimi pezzi si parte dalla strada diretta
+        if (vie.filter((x) => !x.uc).length === 1 && inCorso.some((i) => !vie[i].uc)) UC_PREFERITA_FINO = Date.now() + 10 * 60000;
+      }).then((g) => {
+        if (!g) return null;
+        UC_PREFERITA_FINO = vie[g.i].uc ? Date.now() + 10 * 60000 : 0;
+        return g.x;
+      });
+    };
     const t0 = Date.now();
     for (let k = 0; k < 2 && !r; k++) {
       if (req.signal && req.signal.aborted) return new Response(null, { status: 499 });
@@ -196,7 +273,7 @@ async function streaming(req, id) {
     }
     if (req.signal && req.signal.aborted && !r) return new Response(null, { status: 499 });
     if (!r) {
-      const e = errori[0] || errori[1];
+      const e = errori.a || errori.u || { id, status: 0, motivo: 'nessuna risposta', quando: Date.now() };
       ULTIMO_ERRORE = e;
       if (e.status === 0) return new Response('Connessione con Google non riuscita', { status: 502 });
       return new Response('Errore Drive ' + e.status + (e.motivo ? ': ' + e.motivo : ''), { status: e.status });

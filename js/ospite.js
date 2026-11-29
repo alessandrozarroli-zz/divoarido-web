@@ -30,9 +30,15 @@ export function eWebKit(ua = (typeof navigator !== 'undefined' ? navigator.userA
   const safari = /AppleWebKit/.test(ua) && /Safari/.test(ua) && !/Chrome|Chromium|Edg|Android|OPR/.test(ua);
   return ios || safari;
 }
+// Il servizio puo' avere PIU' chiavi API (29/11/2026): nel suo campo «CHIAVE_API» si scrivono separate da virgola, spazio o a capo.
+export function elencoChiavi(s) {
+  return [...new Set(String(s || '').split(/[\s,;]+/).filter(Boolean))];
+}
 export function urlVideoDiretto(api, id, dati) {
   if (!dati || !dati.key || (dati.claves && dati.claves[id])) return null;
-  return `${String(api).replace(/\/$/, '')}/files/${encodeURIComponent(id)}?alt=media&supportsAllDrives=true&key=${encodeURIComponent(dati.key)}`;
+  const ks = dati.keys && dati.keys.length ? dati.keys : [dati.key];
+  const k = ks[Math.floor(Math.random() * ks.length)];            // ogni tentativo puo' usare una chiave diversa: il carico si divide
+  return `${String(api).replace(/\/$/, '')}/files/${encodeURIComponent(id)}?alt=media&supportsAllDrives=true&key=${encodeURIComponent(k)}`;
 }
 
 // Modi diretti di chiedere a Google lo stesso video (si provano in ordine finche' uno funziona): 0 = API con chiave pubblica (www.googleapis.com),
@@ -220,6 +226,7 @@ export class DriveOspite extends Drive {
   datiVideoSW() {
     const claves = {};
     for (const g of this.info?.gare || []) if (g.v && g.k) claves[g.v] = g.k;
-    return { key: this.info?.chiaveApi || '', claves };
+    const keys = elencoChiavi(this.info?.chiaveApi);
+    return { key: keys[0] || '', keys, claves };
   }
 }

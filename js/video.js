@@ -41,6 +41,7 @@ export class Video {
       case 'mute': if (v) v.muted = !!o.v; break;
       case 'rate': if (v) { v.playbackRate = o.v || 1; v.defaultPlaybackRate = o.v || 1; } break;   // il default fa restare la velocita' anche quando cambia il file (Slow)
       case 'score': this.punteggio(p, o.data); break;
+      case 'giocatore': this.giocatore(p, o.data); break;
       case 'release': if (v) { v.pause(); v.removeAttribute('src'); v.load(); v.parentElement?.remove(); } this.players.delete(o.id); break;
     }
   }
@@ -124,9 +125,10 @@ export class Video {
         if (v.currentTime > 0 && !v.error) p.ultimoTempo = v.currentTime;       // per ripartire da qui dopo una caduta di rete
         if (p.stop != null && v.currentTime >= p.stop) { p.stop = null; v.pause(); }
         if (p.score) this.disegnaPunteggio(p);
+        if (p.gioc) this.disegnaGiocatore(p);
       });
-      v.addEventListener('loadedmetadata', () => { if (p.score) this.disegnaPunteggio(p, true); });
-      new ResizeObserver(() => { if (p.score) this.disegnaPunteggio(p, true); }).observe(box);
+      v.addEventListener('loadedmetadata', () => { if (p.score) this.disegnaPunteggio(p, true); if (p.gioc) this.disegnaGiocatore(p, true); });
+      new ResizeObserver(() => { if (p.score) this.disegnaPunteggio(p, true); if (p.gioc) this.disegnaGiocatore(p, true); }).observe(box);
     }
     host.classList.add('tk-video-host');
     host.append(p.box);
@@ -287,8 +289,43 @@ export class Video {
   // Punteggio in sovrimpressione (stile TV), in alto a sinistra sull'immagine del video
   punteggio(p, data) {
     p.score = data || null;
-    if (!p.score) { if (p.scoreEl) p.scoreEl.remove(); p.scoreEl = null; return; }
+    if (!p.score) { if (p.scoreEl) p.scoreEl.remove(); p.scoreEl = null; if (p.gioc) this.disegnaGiocatore(p, true); return; }
     this.disegnaPunteggio(p, true);
+    if (p.gioc) this.disegnaGiocatore(p, true);
+  }
+
+  // Cartellino «Giocatore» sotto il punteggio (28/11/2026, proposta E): barretta del colore della squadra; riga 1 numero + COGNOME;
+  // riga 2 fondamentale per esteso + esito in un riquadrino colorato. Stessa grafica dell'exe.
+  giocatore(p, data) {
+    p.gioc = data || null;
+    if (!p.gioc) { if (p.giocEl) p.giocEl.remove(); p.giocEl = null; return; }
+    this.disegnaGiocatore(p, true);
+  }
+
+  disegnaGiocatore(p, forza) {
+    const d = p.gioc, v = p.video;
+    if (!d || !p.box) return;
+    let el = p.giocEl;
+    if (!el) { el = document.createElement('div'); el.className = 'gioc-tv'; p.box.append(el); p.giocEl = el; forza = true; }
+    const firma = JSON.stringify(d);
+    if (forza || el.dataset.firma !== firma) {
+      el.dataset.firma = firma;
+      const nodo = (tag, cls, testo) => { const e = document.createElement(tag); if (cls) e.className = cls; if (testo != null) e.textContent = testo; return e; };
+      const bar = nodo('b', 'bar'); bar.style.background = d.col || '#64748b';
+      const r1 = nodo('div', 'r1'); r1.append(nodo('span', 'n', d.num), nodo('span', 'c', d.cognome || '—'));
+      const r2 = nodo('div', 'r2'); r2.append(nodo('span', 'f', d.fond || ''));
+      if (d.esito) { const e = nodo('i', 'e', d.esito); e.style.background = d.ev || '#64748b'; r2.append(e); }
+      el.replaceChildren(bar, r1, r2);
+      el.classList.toggle('trasp', !!d.trasp);
+      el.classList.toggle('senza-punteggio', !d.punt);
+    }
+    // posizione: sotto il punteggio (o in alto a sinistra se il punteggio e' spento), sull'angolo dell'immagine del video
+    const bw = p.box.clientWidth, bh = p.box.clientHeight, vw = v && v.videoWidth, vh = v && v.videoHeight;
+    let ox = 0, oy = 0;
+    if (vw && vh && bw && bh) { const sc = Math.min(bw / vw, bh / vh); ox = (bw - vw * sc) / 2; oy = (bh - vh * sc) / 2; }
+    el.style.left = (ox + 8) + 'px';
+    el.style.top = (oy + 8 + (p.scoreEl ? p.scoreEl.offsetHeight : 0)) + 'px';
+    el.style.width = p.scoreEl && p.scoreEl.offsetWidth ? p.scoreEl.offsetWidth + 'px' : '';      // largo come il punteggio
   }
 
   disegnaPunteggio(p, forza) {

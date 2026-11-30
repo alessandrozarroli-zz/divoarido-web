@@ -693,6 +693,17 @@ function trascinaSash(sash, paneEl, orient) {
   });
 }
 
+// Area scorrevole di un Canvas (30/11/2026): il programma la dichiara con «scrollregion» (x0, y0, x1, y1). Il disegno SVG e' alto «100%» e con il contenuto che
+// esce dal bordo il contenitore NON scorre (scrollHeight = clientHeight, provato in Edge): le tabelle piu' lunghe della finestra restavano tagliate e senza barre.
+// Con queste misure (almeno quanto il contenitore, o quanto l'area dichiarata se e' piu' grande) il contenitore scorre con la rotella e con le sue barre.
+function areaScorrevole(sr) {
+  if (typeof sr === 'string') sr = sr.split(/[\s,]+/).filter(Boolean).map(Number);
+  if (!Array.isArray(sr) || sr.length < 4) return null;
+  const w = Math.ceil(+sr[2]), h = Math.ceil(+sr[3]);
+  if (!(w > 0) || !(h > 0)) return null;
+  return { w: `max(100%, ${w}px)`, h: `max(100%, ${h}px)` };
+}
+
 function disegnaCanvas(el, node, kw) {
   el.classList.add('tk-canvas');
   const elems = [];
@@ -710,6 +721,8 @@ function disegnaCanvas(el, node, kw) {
       el._svg = svg;
     }
     svg.innerHTML = svgElementi(x.items, new Set(x.tb || []));
+    const area = areaScorrevole(kw.scrollregion);
+    svg.style.width = area ? area.w : ''; svg.style.height = area ? area.h : '';
     if (svg.parentNode !== el) el.prepend(svg);
   } else if (el._svg) { el._svg.innerHTML = ''; }
   el._tb = new Set(x.tb || []);

@@ -755,7 +755,8 @@ function svgElementi(items, tb) {
       out.push(`<polygon points="${pts.join(' ')}" ${base} fill="${f}" stroke="${st}" stroke-width="${st === 'none' ? 0 : w}"${dash}/>`);
     } else if (t === 'text') {
       const a = o.anchor || 'center';
-      const ta = a.includes('w') ? 'start' : (a.includes('e') ? 'end' : 'middle');
+      // attenzione: «center» contiene la lettera «e» (30/11/2026: prima i testi centrati venivano allineati a destra del punto, sfalsati in ogni disegno)
+      const ta = a === 'center' ? 'middle' : (a.includes('w') ? 'start' : (a.includes('e') ? 'end' : 'middle'));
       const righe = String(o.text ?? '').split('\n');
       const fs = font(o.font) || '9pt Helvetica, Arial, sans-serif';
       const lh = 1.2;
@@ -768,8 +769,10 @@ function svgElementi(items, tb) {
       const iw = +o.iw || 0, ih = +o.ih || 0;
       const a = o.anchor || 'center';
       let x = c[0], y = c[1];
-      if (!a.includes('w')) x -= a.includes('e') ? iw : iw / 2;
-      if (!a.includes('n')) y -= a.includes('s') ? ih : ih / 2;
+      // (stesso errore del testo: «center» contiene «e» e «n»)
+      const cen = a === 'center';
+      if (cen || !a.includes('w')) x -= (!cen && a.includes('e')) ? iw : iw / 2;
+      if (cen || !a.startsWith('n')) y -= (!cen && a.startsWith('s')) ? ih : ih / 2;
       out.push(`<image href="${src}" x="${x}" y="${y}" width="${iw}" height="${ih}" ${base} preserveAspectRatio="none"/>`);
     }
   }

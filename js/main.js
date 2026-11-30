@@ -330,6 +330,7 @@ function videoOspiteDiretto(path, pos = 0) {
   return null;
 }
 
+let avvisatoSenzaLettore = false;
 function risolviVideo(path) {
   // clip introduttiva: sta sul sito stesso (img/StayTuned.mp4), non sul Drive; si vede anche dagli ospiti
   if (path === 'web://intro/StayTuned.mp4') return { url: 'img/StayTuned.mp4', nome: 'Intro' };
@@ -342,7 +343,14 @@ function risolviVideo(path) {
   if (CFG.MODALITA_LOCALE) return { url: apiAssoluta() + '/files/' + encodeURIComponent(v.id) + '?alt=media', nome: v.name };
   // OSPITE: prima il lettore dei video a pezzi (se la pagina e' sotto il suo controllo), poi la lettura diretta con la chiave pubblica e gli altri
   // indirizzi di Google; se una strada non porta il video il lettore della pagina passa alla successiva (vedi video.js, prossimaStrada)
-  if (drive.ospite) { const d = videoOspiteDiretto(path, 0); if (d) return d; }
+  if (drive.ospite) {
+    // browser interno di WhatsApp, Telegram, ecc.: senza lettore a pezzi i video si bloccano molto piu' spesso. Lo si dice una volta sola.
+    if (!('serviceWorker' in navigator) && !avvisatoSenzaLettore) {
+      avvisatoSenzaLettore = true;
+      avviso('Per vedere meglio i video apri questo link in Safari o Chrome: nel browser interno di WhatsApp e di altre app i video si bloccano più spesso.');
+    }
+    const d = videoOspiteDiretto(path, 0); if (d) return d;
+  }
   if (!navigator.serviceWorker?.controller) {
     // pagina non ancora controllata dal service worker (primo caricamento): basta ricaricare
     avviso('Per vedere i video serve ricaricare la pagina una volta (F5).');

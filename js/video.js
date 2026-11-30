@@ -11,6 +11,21 @@ const NOMI_STRADE = ['lettore a pezzi', 'API con chiave', 'download diretto', 'd
 const ATTESA_RIPROVA_S = 12;
 const MAX_RIPROVE_RETE = 8;
 
+// LIMITE DI SCARICO PER FILE (29/11/2026): Google rifiuta con 403 «downloadQuotaExceeded» circa 1 richiesta su 2, a caso (e' del file, non della chiave).
+// Sulla strada con la chiave si riprova quindi subito alcune volte, ogni volta con una chiave a caso, prima di passare alle strade che sui telefoni
+// spesso cadono (download diretto e classico).
+const RIPROVE_API = 3;
+const ATTESA_RIPROVA_API_MS = 700;
+
+// Parole semplici per i rifiuti di Google piu' comuni ('' = nessuna spiegazione particolare)
+export function motivoGoogle(s) {
+  const d = String((s && s.det) || '');
+  if (/downloadQuotaExceeded/.test(d)) return 'Google ha raggiunto il limite di scarico di questo video (succede con i file grandi molto guardati): il programma riprova da solo; se non parte, riprova fra qualche ora.';
+  if (s && s.stato === 403 && !d) return 'Google ha bloccato per un po\' le richieste da questa rete (troppe in poco tempo): riprova fra qualche ora oppure usa i dati mobili.';
+  if (s && s.stato === 404) return 'il video non è più condiviso: il link potrebbe essere scaduto o annullato.';
+  return '';
+}
+
 export class Video {
   constructor(ctx) {
     this.ctx = ctx;               // {elementoWidget(id), risolvi(path) -> {url, nome} | null, invia(azione)}
@@ -69,7 +84,7 @@ export class Video {
       dg.className = 'video-diag';
       box.append(v, msg, dg);
       p.box = box; p.video = v; p.msg = msg; p.diag = dg;
-      v.addEventListener('playing', () => { if (p.candidato != null) p.candidatoBuono = p.candidato; p.storia = []; p.inizioProssima = 0; p.tentativiRete = 0; p.riprovaAttiva = false; clearTimeout(p.riprovaId); this.messaggio(p, ''); this.diagnostica(p, ''); this.stato(p, 'Playing'); });
+      v.addEventListener('playing', () => { if (p.candidato != null) p.candidatoBuono = p.candidato; p.storia = []; p.inizioProssima = 0; p.tentativiRete = 0; p.riproveApi = 0; clearTimeout(p.apiId); p.riprovaAttiva = false; clearTimeout(p.riprovaId); this.messaggio(p, ''); this.diagnostica(p, ''); this.stato(p, 'Playing'); });
       v.addEventListener('pause', () => { if (p.statoAtteso !== 'Stopped') this.stato(p, 'Paused'); });
       // salto dentro lo stesso video (clip successiva della stessa partita): se non si e' fermato l'evento «playing» non arriva, ma il video gira:
       // il programma aspetta lo stato «Playing» prima di far partire il conto della clip
@@ -98,7 +113,8 @@ export class Video {
             const ce = p.video.error;
             const tx = `${base}. Risposta di Google: ${s.stato || 'nessuna'}${s.det ? ' (' + s.det + ')' : ''}. Errore del video: ${ce ? ce.code + (ce.message ? ' ' + ce.message : '') : '-'}.`;
             // nessuna risposta di Google = quasi sempre una rete con filtri di sicurezza che blocca o rallenta i video: lo si dice chiaro
-            if (!p.riprovaAttiva) this.messaggio(p, s.stato ? tx : SUGGERIMENTO_RETE);
+            const sp = motivoGoogle(s);
+            if (!p.riprovaAttiva) this.messaggio(p, s.stato ? (sp ? t + ' ' + sp : tx) : SUGGERIMENTO_RETE);
             this.diagnostica(p, tx);
           });
         } else this.diagnosi(p, srcErr, t);
@@ -198,6 +214,21 @@ export class Video {
   prossimaStrada(p, motivo) {
     if (!this.ctx.diretto || !p.path || !p.video) return false;
     const src = p.video.getAttribute('src') || '';
+    // strada con la chiave (1): Google rifiuta a caso circa una richiesta su due, quindi si riprova ancora qualche volta (con una chiave a caso)
+    if (p.candidato === 1 && /googleapis\.com/.test(src) && (p.riproveApi || 0) < RIPROVE_API) {
+      const n = p.riproveApi = (p.riproveApi || 0) + 1;
+      const d1 = this.ctx.diretto(p.path, 1);
+      if (d1 && d1.candidato === 1) {
+        (p.storia = p.storia || []).push(new Date().toLocaleTimeString() + ' ' + NOMI_STRADE[1] + ': ' + (motivo || '?') + ' → nuovo tentativo ' + n + ' di ' + RIPROVE_API);
+        if (p.storia.length > 8) p.storia.shift();
+        p.inizioProssima = 1;
+        const richiesta = p.richiesta;
+        clearTimeout(p.apiId);
+        this.messaggio(p, 'Caricamento del video… (nuovo tentativo ' + n + ')', true);
+        p.apiId = setTimeout(() => { if (richiesta !== p.richiesta || !p.video || p.statoAtteso === 'Stopped') return; this.riprova(p, d1.url); }, ATTESA_RIPROVA_API_MS);
+        return true;
+      }
+    }
     const prossimo = p.candidato != null ? p.candidato + 1 : (/__drive__\//.test(src) ? 4 : 0);
     const d = prossimo <= 3 ? this.ctx.diretto(p.path, prossimo) : null;
     if (!d) return false;
@@ -386,6 +417,7 @@ export class Video {
     // se per questo ospite il lettore dei video e' gia' fallito, si legge subito direttamente da Google
     if (p.preferisciDiretto && this.ctx.diretto) { const d = this.ctx.diretto(path, p.candidatoBuono != null ? p.candidatoBuono : (p.inizioProssima || 0)); if (d) ris = d; }
     p.candidato = ris.candidato != null ? ris.candidato : null;
+    p.riproveApi = 0; clearTimeout(p.apiId);
     p.ultimoStart = start;
     p.ultimoTempo = null;
     p.stop = stop != null ? stop : null;

@@ -366,7 +366,7 @@ function invia(azione, opz = {}) {
     if (!opz.silenzioso) occupato(+1);
     try {
       const vars = UI.variabiliPendenti();
-      const a = Object.assign({}, azione, { vars });
+      const a = Object.assign({}, azione, { vars, tempi: video ? video.tempi() : {} });          // posizione vera dei video, letta adesso
       let r = JSON.parse(await motore.chiama('azione', JSON.stringify(a)));
       UI.svuotaPendenti(vars);
       if (opz.tutto) r = JSON.parse(await motore.chiama('tutto'));

@@ -282,8 +282,9 @@ export class Video {
     const v = p.video, start = p.ultimoStart || 0;
     this.messaggio(p, 'Caricamento del video…', true);
     p.t0 = performance.now(); p.log = [];
+    p.pronto = false;
     v.src = url;
-    v.addEventListener('loadedmetadata', () => { try { v.currentTime = start; } catch (e) {} const pr = v.play(); if (pr) pr.catch(() => {}); }, { once: true });
+    v.addEventListener('loadedmetadata', () => { try { v.currentTime = start; } catch (e) {} p.pronto = true; const pr = v.play(); if (pr) pr.catch(() => {}); }, { once: true });
   }
 
   // Quando un video non parte dice il PERCHÉ (altrimenti il programma passa alla clip dopo e sembra «tutto nero»):
@@ -394,6 +395,7 @@ export class Video {
     if (!v) return;
     // risolvi() può rispondere subito o con una promessa (video letto dal disco del PC)
     const attuale = p.richiesta = (p.richiesta || 0) + 1;
+    p.pronto = false;          // finche' non e' sul punto di partenza della clip nuova, il suo tempo non vale
     let ris0;
     try { ris0 = this.ctx.risolvi(path); }
     catch (e) { ris0 = Promise.reject(e); }
@@ -425,6 +427,7 @@ export class Video {
     this.mostra(p);
     const vai = () => {
       try { v.currentTime = start; } catch (e) {}
+      p.pronto = true;
       const pr = v.play();
       if (pr) pr.catch((e) => {
         if (e && e.name === 'NotAllowedError') this.messaggio(p, 'Premi ▶ per avviare il video');
@@ -448,6 +451,17 @@ export class Video {
     if (!window.matchMedia || !window.matchMedia('(max-width: 820px)').matches || !p.box) return;
     if (!p.box.closest('.tk-finestra:not(.tk-radice)')) return;
     try { p.box.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' }); } catch (e) {}
+  }
+
+  // Posizione vera (ms) dei video che mostrano gia' la clip chiesta: viaggia con ogni comando verso il motore, che altrimenti
+  // conoscerebbe solo il punto dell'ultimo avvio/pausa/salto e le frecce salterebbero di un tempo a caso (4/12/2026).
+  tempi() {
+    const t = {};
+    for (const [id, p] of this.players) {
+      const v = p.video;
+      if (v && p.pronto && v.readyState >= 1 && !v.error) t[id] = Math.round(v.currentTime * 1000);
+    }
+    return t;
   }
 
   stato(p, s) {

@@ -367,6 +367,7 @@ class Widget:
         return w
     def winfo_ismapped(self): return 1
     def winfo_viewable(self): return 1
+    def winfo_manager(self): return self.layout[0] if self.layout else ''        # '' = non impacchettato (come in tkinter)
 
     def focus_get(self): return EVENT_CTX.get('focus')
     def focus_set(self): pass

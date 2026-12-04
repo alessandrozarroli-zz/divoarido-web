@@ -259,6 +259,9 @@ def azione(a_json):
         v = htk.VARS.get(vid)
         if v is not None and v._value != val:
             v._value = val
+    for pid, ms in (a.get('tempi') or {}).items():       # posizione vera dei video al momento del comando (frecce, salti, punteggio)
+        p = htk.PLAYERS.get(pid)
+        if p is not None: p.tempo_ms = int(ms)
     if a.get('risposta') is not None:                    # risposta a un dialogo
         htk.DIALOG_ANSWERS.append((a['risposta']['kind'], a['risposta']['value']))
     try:

@@ -215,6 +215,11 @@ select.tk-combo option { background: var(--bg); color: var(--testo); }
 .video-msg.vis { display: block; }
 .video-diag { position: absolute; left: 0; right: 0; bottom: 48px; z-index: 6; background: rgba(120,53,15,.93); color: #fef3c7; font-size: 12px; line-height: 1.35; padding: 6px 10px; display: none; pointer-events: none; word-break: break-word; }
 .video-diag.vis { display: block; }
+/* tracciamento: griglia del campo e punti P/A sopra il video (non prendono i clic: arrivano al video) */
+.video-disegno { position: absolute; pointer-events: none; z-index: 4; overflow: visible; }
+.video-punti { position: absolute; inset: 0; pointer-events: none; z-index: 5; }
+.video-marcatore { position: absolute; width: 18px; height: 18px; margin: -11px 0 0 -11px; border: 2px solid #fff; border-radius: 50%; color: #fff; font: bold 11px/18px Helvetica, Arial, sans-serif; text-align: center; box-shadow: 0 0 3px rgba(0,0,0,.8); }
+.video-marcatore.piccolo { width: 10px; height: 10px; margin: -6px 0 0 -6px; border: 1px solid #000; }
 .video-msg.piccolo { top: 12px; transform: translateX(-50%); font-size: 11px; padding: 4px 10px; }
 
 /* ---------- menu ---------- */

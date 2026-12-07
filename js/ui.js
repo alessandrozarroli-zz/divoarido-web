@@ -961,8 +961,14 @@ function disponiGriglia(el, items, node, prima) {
 // eventi verso Python
 // ------------------------------------------------------------------------------------------
 function evDa(e) {
-  return { x: Math.round(e.offsetX || 0), y: Math.round(e.offsetY || 0), x_root: Math.round(e.clientX || 0), y_root: Math.round(e.clientY || 0),
+  const ev = { x: Math.round(e.offsetX || 0), y: Math.round(e.offsetY || 0), x_root: Math.round(e.clientX || 0), y_root: Math.round(e.clientY || 0),
     state: (e.shiftKey ? 1 : 0) | (e.ctrlKey || e.metaKey ? 4 : 0) | (e.altKey ? 8 : 0) };
+  // clic sul video: il punto in frazioni del fotogramma (bande nere escluse), per il tracciamento delle traiettorie
+  if (e.target && e.target.closest && e.target.closest('.video-box') && ctx && ctx.video && ctx.video.puntoNormalizzato) {
+    const q = ctx.video.puntoNormalizzato(e.target, e);
+    if (q) { ev.nx = Math.round(q.nx * 100000) / 100000; ev.ny = Math.round(q.ny * 100000) / 100000; }
+  }
+  return ev;
 }
 
 // Colonna cliccata in una Treeview, come la dà tkinter (identify_column): '#1' = prima colonna visibile, '#0' = colonna ad albero.

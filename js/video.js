@@ -58,6 +58,107 @@ export class Video {
       case 'score': this.punteggio(p, o.data); break;
       case 'giocatore': this.giocatore(p, o.data); break;
       case 'release': if (v) { v.pause(); v.removeAttribute('src'); v.load(); v.parentElement?.remove(); } this.players.delete(o.id); break;
+      case 'disegno': p.disegno = o.data || null; p.traccia = !!(o.data && o.data.attivo); this.disegna(p); break;
+    }
+  }
+
+  // --- mappatura del campo e tracciamento (7/12/2026) ---
+  // Rettangolo in cui il browser mostra davvero il fotogramma dentro il riquadro (object-fit: contain = bande nere)
+  rettangoloImmagine(p) {
+    const v = p.video;
+    if (!v || !p.box) return null;
+    const bw = p.box.clientWidth, bh = p.box.clientHeight, vw = v.videoWidth, vh = v.videoHeight;
+    if (!bw || !bh || !vw || !vh) return null;
+    const s = Math.min(bw / vw, bh / vh);
+    return { x: (bw - vw * s) / 2, y: (bh - vh * s) / 2, w: vw * s, h: vh * s };
+  }
+
+  // Punto cliccato in frazioni del fotogramma (null se il clic non e' sul video)
+  puntoNormalizzato(el, e) {
+    for (const p of this.players.values()) {
+      if (!p.box || !p.box.contains(el)) continue;
+      const r = this.rettangoloImmagine(p);
+      if (!r) return null;
+      const b = p.box.getBoundingClientRect();
+      return { nx: (e.clientX - b.left - r.x) / r.w, ny: (e.clientY - b.top - r.y) / r.h };
+    }
+    return null;
+  }
+
+  // Fotogramma che si vede adesso, come PNG (data URL); '' se il video non e' pronto o il browser ne vieta la copia
+  fotogramma(id, w, h) {
+    const p = this.players.get(id), v = p && p.video;
+    if (!v || v.readyState < 2 || !v.videoWidth) return '';
+    let W = v.videoWidth, H = v.videoHeight;
+    if (w > 0 && h > 0) { W = w; H = h; }
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    try {
+      c.getContext('2d').drawImage(v, 0, 0, W, H);
+      return c.toDataURL('image/png');
+    } catch (e) {
+      return '';              // video di un altro sito senza permesso (es. lettura diretta da Google per gli ospiti)
+    }
+  }
+
+  dimensioni(id) {
+    const p = this.players.get(id), v = p && p.video;
+    return v && v.videoWidth ? [v.videoWidth, v.videoHeight] : [0, 0];
+  }
+
+  // Griglia del campo e punti P/A del tracciamento sopra il video (nell'exe sono finestrelle trasparenti)
+  disegna(p) {
+    if (!p.box) return;
+    let svg = p.svg;
+    const d = p.disegno;
+    if (!d || (!d.linee?.length && !d.punti?.length)) {
+      if (svg) svg.style.display = 'none';
+      if (p.livelloPunti) p.livelloPunti.replaceChildren();
+      p.puntiDisegno = [];
+      return;
+    }
+    if (!svg) {
+      svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('class', 'video-disegno');
+      svg.setAttribute('viewBox', '0 0 1 1');
+      svg.setAttribute('preserveAspectRatio', 'none');
+      p.box.appendChild(svg);
+      p.svg = svg;
+      const rid = () => this.posizionaDisegno(p);
+      new ResizeObserver(rid).observe(p.box);
+      p.video.addEventListener('loadedmetadata', rid);
+      p.video.addEventListener('resize', rid);
+    }
+    const NS = 'http://www.w3.org/2000/svg';
+    svg.replaceChildren();
+    for (const [x1, y1, x2, y2, col, w] of d.linee || []) {
+      const l = document.createElementNS(NS, 'line');
+      l.setAttribute('x1', x1); l.setAttribute('y1', y1); l.setAttribute('x2', x2); l.setAttribute('y2', y2);
+      l.setAttribute('stroke', col); l.setAttribute('stroke-width', w || 1); l.setAttribute('vector-effect', 'non-scaling-stroke');
+      l.setAttribute('stroke-opacity', w > 1 ? '0.95' : '0.55');
+      svg.appendChild(l);
+    }
+    p.puntiDisegno = d.punti || [];
+    svg.style.display = '';
+    this.posizionaDisegno(p);
+  }
+
+  posizionaDisegno(p) {
+    const svg = p.svg, r = this.rettangoloImmagine(p);
+    if (!svg) return;
+    if (!r) { svg.style.visibility = 'hidden'; return; }
+    svg.style.visibility = '';
+    Object.assign(svg.style, { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px' });
+    // i punti P/A sono cerchi di grandezza fissa in pixel: si ridisegnano (in un livello HTML) a ogni cambio di misura
+    let liv = p.livelloPunti;
+    if (!liv) { liv = document.createElement('div'); liv.className = 'video-punti'; p.box.appendChild(liv); p.livelloPunti = liv; }
+    liv.replaceChildren();
+    for (const [x, y, col, lett] of p.puntiDisegno || []) {
+      const m = document.createElement('div');
+      m.className = 'video-marcatore' + (lett ? '' : ' piccolo');
+      m.style.left = (r.x + x * r.w) + 'px'; m.style.top = (r.y + y * r.h) + 'px'; m.style.background = col;
+      m.textContent = lett || '';
+      liv.appendChild(m);
     }
   }
 
@@ -84,6 +185,8 @@ export class Video {
       dg.className = 'video-diag';
       box.append(v, msg, dg);
       p.box = box; p.video = v; p.msg = msg; p.diag = dg;
+      // tracciamento aperto: il clic sul video segna un punto e non deve far partire/fermare il video (il programma lo mette in pausa da se')
+      v.addEventListener('click', (e) => { if (p.traccia) e.preventDefault(); });
       v.addEventListener('playing', () => { if (p.candidato != null) p.candidatoBuono = p.candidato; p.storia = []; p.inizioProssima = 0; p.tentativiRete = 0; p.riproveApi = 0; clearTimeout(p.apiId); p.riprovaAttiva = false; clearTimeout(p.riprovaId); this.messaggio(p, ''); this.diagnostica(p, ''); this.stato(p, 'Playing'); });
       v.addEventListener('pause', () => { if (p.statoAtteso !== 'Stopped') this.stato(p, 'Paused'); });
       // salto dentro lo stesso video (clip successiva della stessa partita): se non si e' fermato l'evento «playing» non arriva, ma il video gira:

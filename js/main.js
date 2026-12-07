@@ -104,6 +104,8 @@ async function avvio() {
     await pMotore; marca('Python e programma pronti');
     await applicaProfilo(); marca('Profilo');
     video = new Video({ elementoWidget: UI.elementoWidget, risolvi: risolviVideo, invia, diretto: videoOspiteDiretto });
+    // il programma (Python) legge da qui il fotogramma e la grandezza del video: mappatura del campo e tracciamento
+    window.__DIVO_VIDEO = { fotogramma: (id, w, h) => video.fotogramma(id, w, h), dimensioni: (id) => video.dimensioni(id) };
     UI.initUI({ invia, onOut: gestisciOut, video, ridisegnaTutto: () => invia({ a: 'noop' }, { tutto: true }) });
     await ripristinaImpostazioni(); marca('Partite e video letti');
     stato('Apertura…');

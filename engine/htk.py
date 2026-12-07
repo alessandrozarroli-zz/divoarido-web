@@ -180,6 +180,7 @@ class Event:
         self.char = kw.get('char', '')
         self.num = kw.get('num', 1)
         self.width = kw.get('width', 0); self.height = kw.get('height', 0)
+        self.nx = kw.get('nx'); self.ny = kw.get('ny')        # clic sul video: punto in frazioni del fotogramma
 
 
 # ---------------------------------------------------------------------------------------------
@@ -315,7 +316,15 @@ class Widget:
     def bind(self, sequence=None, func=None, add=None):
         if sequence is None: return list(self.binds)
         if func is None: return self.binds.get(sequence)
-        self.binds[sequence] = func
+        prima = self.binds.get(sequence)
+        if add and prima is not None:
+            # come tkinter: con add='+' il nuovo comando si AGGIUNGE a quello che c'era (prima il vecchio; 'break' ferma)
+            def entrambi(e, _a=prima, _b=func):
+                if _a(e) == 'break': return 'break'
+                return _b(e)
+            self.binds[sequence] = entrambi
+        else:
+            self.binds[sequence] = func
         self._tocca()
         return f"bind{id(func)}"
 
@@ -1342,6 +1351,47 @@ class _Player:
         self._cmd('seek', ms=int(ms))
 
     def get_length(self): return -1
+
+    # --- fotogramma, grandezza e disegno sopra il video (mappatura del campo e tracciamento, 7/12/2026) ---
+    @staticmethod
+    def _pagina():
+        try:
+            import js
+            return getattr(js, '__DIVO_VIDEO', None)
+        except ImportError:
+            return None
+
+    def video_take_snapshot(self, num, percorso, w=0, h=0):
+        """Come VLC: salva il fotogramma che si vede adesso in un PNG; 0 = fatto, -1 = non riuscito (video non pronto,
+        oppure il browser vieta di copiarne l'immagine)."""
+        pg = self._pagina()
+        if pg is None: return -1
+        try:
+            url = str(pg.fotogramma(self.id, int(w or 0), int(h or 0)) or '')
+        except Exception:
+            return -1
+        if not url.startswith('data:image/png;base64,'): return -1
+        import base64
+        try:
+            with open(percorso, 'wb') as f: f.write(base64.b64decode(url.split(',', 1)[1]))
+        except OSError:
+            return -1
+        return 0
+
+    def video_get_size(self, num=0):
+        pg = self._pagina()
+        if pg is None: return (0, 0)
+        try:
+            d = pg.dimensioni(self.id)
+            return (int(d[0]), int(d[1]))
+        except Exception:
+            return (0, 0)
+
+    def disegno(self, d):
+        """Linee e punti sopra il video, in frazioni del fotogramma: {'attivo', 'linee': [[x1,y1,x2,y2,colore,spessore]],
+        'punti': [[x,y,colore,lettera]]}. Con 'attivo' il clic sul video non fa partire/fermare il video."""
+        self._cmd('disegno', data=d)
+
     def audio_set_volume(self, v): self._cmd('volume', v=v)
     def audio_set_mute(self, m): self._cmd('mute', v=bool(m))
     def video_set_scale(self, s): pass

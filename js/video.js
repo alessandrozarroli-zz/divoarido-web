@@ -59,6 +59,7 @@ export class Video {
       case 'giocatore': this.giocatore(p, o.data); break;
       case 'release': if (v) { v.pause(); v.removeAttribute('src'); v.load(); v.parentElement?.remove(); } this.players.delete(o.id); break;
       case 'disegno': p.disegno = o.data || null; p.traccia = !!(o.data && o.data.attivo); this.disegna(p); break;
+      case 'zone': p.zone = o.data || null; p.zoneAttive = !!(o.data && o.data.attivo); this.disegnaZone(p); break;
     }
   }
 
@@ -162,6 +163,43 @@ export class Video {
     }
   }
 
+  // Zone di alzata A-E sopra il video (colore trasparente, bordi a richiesta): niente clic sul disegno, il programma riceve il punto del video
+  disegnaZone(p) {
+    if (!p.box) return;
+    const d = p.zone;
+    let svg = p.svgZone;
+    if (!d || !d.attivo || !d.poligoni?.length) { if (svg) svg.style.display = 'none'; return; }
+    const NS = 'http://www.w3.org/2000/svg';
+    if (!svg) {
+      svg = document.createElementNS(NS, 'svg');
+      svg.setAttribute('viewBox', '0 0 1 1');
+      svg.setAttribute('preserveAspectRatio', 'none');
+      svg.setAttribute('style', 'position:absolute;pointer-events:none;z-index:3;overflow:visible');
+      p.box.appendChild(svg);
+      p.svgZone = svg;
+      const rid = () => this.posizionaZone(p);
+      new ResizeObserver(rid).observe(p.box);
+      p.video.addEventListener('loadedmetadata', rid);
+      p.video.addEventListener('resize', rid);
+    }
+    svg.replaceChildren();
+    const poli = (pts) => { const e = document.createElementNS(NS, 'polygon'); const a = []; for (let i = 0; i + 1 < pts.length; i += 2) a.push(pts[i] + ',' + pts[i + 1]); e.setAttribute('points', a.join(' ')); return e; };
+    for (const [, col, pts] of d.poligoni) { const e = poli(pts); e.setAttribute('fill', col); e.setAttribute('fill-opacity', d.velo || 0.35); svg.appendChild(e); }
+    for (const [, col, pts] of d.bordi || []) {
+      for (const [c, w] of [['#111111', 4], [col, 2]]) { const e = poli(pts); e.setAttribute('fill', 'none'); e.setAttribute('stroke', c); e.setAttribute('stroke-width', w); e.setAttribute('vector-effect', 'non-scaling-stroke'); svg.appendChild(e); }
+    }
+    svg.style.display = '';
+    this.posizionaZone(p);
+  }
+
+  posizionaZone(p) {
+    const svg = p.svgZone, r = this.rettangoloImmagine(p);
+    if (!svg) return;
+    if (!r) { svg.style.visibility = 'hidden'; return; }
+    svg.style.visibility = '';
+    Object.assign(svg.style, { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px' });
+  }
+
   aggancia(p) {
     const host = p.widget && this.ctx.elementoWidget(p.widget);
     if (!host) return;
@@ -186,7 +224,7 @@ export class Video {
       box.append(v, msg, dg);
       p.box = box; p.video = v; p.msg = msg; p.diag = dg;
       // tracciamento aperto: il clic sul video segna un punto e non deve far partire/fermare il video (il programma lo mette in pausa da se')
-      v.addEventListener('click', (e) => { if (p.traccia) e.preventDefault(); });
+      v.addEventListener('click', (e) => { if (p.traccia || p.zoneAttive) e.preventDefault(); });
       v.addEventListener('playing', () => { if (p.candidato != null) p.candidatoBuono = p.candidato; p.storia = []; p.inizioProssima = 0; p.tentativiRete = 0; p.riproveApi = 0; clearTimeout(p.apiId); p.riprovaAttiva = false; clearTimeout(p.riprovaId); this.messaggio(p, ''); this.diagnostica(p, ''); this.stato(p, 'Playing'); });
       v.addEventListener('pause', () => { if (p.statoAtteso !== 'Stopped') this.stato(p, 'Paused'); });
       // salto dentro lo stesso video (clip successiva della stessa partita): se non si e' fermato l'evento «playing» non arriva, ma il video gira:
@@ -289,7 +327,8 @@ export class Video {
       if (v.readyState >= 2 && v.paused && v.videoWidth > 0) return;             // fermo ma con l'immagine (pausa o «Premi ▶»)
       const src = v.getAttribute('src');
       let sonda = '';
-      if (/googleapis\.com|usercontent\.google\.com|drive\.google\.com/.test(src)) { const s = await this.sondaDiretta(src); sonda = (s.stato || 'nessuna') + (s.det ? ' (' + s.det + ')' : ''); }
+      if (/cloudfront\.net\//.test(src)) sonda = 'video di Hudl (non si interroga)';          // PROVA IBRIDO: Hudl non permette letture dalla pagina
+      else if (/googleapis\.com|usercontent\.google\.com|drive\.google\.com/.test(src)) { const s = await this.sondaDiretta(src); sonda = (s.stato || 'nessuna') + (s.det ? ' (' + s.det + ')' : ''); }
       else {
         try {
           const ac = new AbortController(); const t = setTimeout(() => ac.abort(), 6000);
@@ -309,7 +348,7 @@ export class Video {
       if (v.readyState < 2 && this.prossimaStrada(p, 'fermo (rete ' + v.networkState + ', pronto ' + v.readyState + ') dopo ' + (Math.round((performance.now() - (p.t0 || 0)) / 100) / 10) + ' s')) { this.vigila(p); return; }
       if (v.readyState < 2 && this.programmaRiprova(p)) return;
       if (/AbortError|Failed to fetch|Load failed|nessuna/.test(sonda)) this.messaggio(p, SUGGERIMENTO_RETE);
-    }, 5000);
+    }, /cloudfront\.net\//.test((p.video && p.video.getAttribute('src')) || '') ? 15000 : 5000);          // PROVA IBRIDO: il primo caricamento da Hudl puo' superare i 5 s
   }
 
   // OSPITE: passa alla strada successiva per chiedere il video (0 download diretto, 1 API con chiave, 2 download classico, 3 lettore dei video).

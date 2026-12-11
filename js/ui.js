@@ -728,6 +728,31 @@ function disegnaCanvas(el, node, kw) {
   el._tb = new Set(x.tb || []);
   sostituisciFigli(el, elems);
   if (el._svg && el._svg.parentNode !== el) el.prepend(el._svg);
+  sfondoVideo(el, x.sv);
+}
+
+// Video fermo come sfondo del canvas (mappatura del campo su video che il sito non lascia copiare, es. Hudl): sta sotto il disegno
+function sfondoVideo(el, sv) {
+  let v = el._vid;
+  if (!sv) { if (v) { v.remove(); el._vid = null; } return; }
+  if (!v) {
+    v = document.createElement('video');
+    v.className = 'tk-extra tk-canvas-video';
+    v.muted = true; v.preload = 'metadata'; v.controls = false; v.setAttribute('playsinline', '');
+    el._vid = v;
+  }
+  const s = v.style;
+  s.position = 'absolute'; s.left = sv.x + 'px'; s.top = sv.y + 'px'; s.width = sv.w + 'px'; s.height = sv.h + 'px';
+  s.objectFit = 'fill'; s.pointerEvents = 'none';
+  if (v._url !== sv.url || v._t !== sv.t) {
+    const nuovo = v.getAttribute('src') !== sv.url;
+    v._url = sv.url; v._t = sv.t;
+    if (nuovo) {
+      v.src = sv.url;
+      v.addEventListener('loadedmetadata', () => { try { v.currentTime = v._t; } catch (e) { /* ancora non pronto */ } v.pause(); }, { once: true });
+    } else { try { v.currentTime = sv.t; } catch (e) { /* ancora non pronto */ } }
+  }
+  if (v.parentNode !== el || el.firstChild !== v) el.prepend(v);
 }
 
 function esc(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }

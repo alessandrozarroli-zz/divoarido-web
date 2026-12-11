@@ -582,6 +582,7 @@ class Canvas(Widget):
         self.ordine = []
         self.prossimo = 1
         self.item_binds = {}     # (tag o id, sequenza) -> funzione
+        self._sv = None          # sfondo video fermo (vedi sfondo_video)
 
     # -- creazione --
     def _crea(self, tipo, coords, kw):
@@ -619,6 +620,11 @@ class Canvas(Widget):
     def create_text(self, *c, **k): return self._crea('text', c, k)
     def create_arc(self, *c, **k): return self._crea('arc', c, k)
     def create_image(self, *c, **k): return self._crea('image', c, k)
+
+    def sfondo_video(self, x, y, w, h, url, t=0.0):
+        """Video fermo al secondo t come sfondo del disegno (video che il sito non lascia copiare, es. Hudl)."""
+        self._sv = {'x': x, 'y': y, 'w': w, 'h': h, 'url': str(url), 't': float(t)} if url else None
+        self._tocca()
 
     def create_window(self, *pos, **kw):
         w = kw.get('window')
@@ -744,7 +750,7 @@ class Canvas(Widget):
             if img and img in IMAGES and not IMAGES[img].inviata: _IMMAGINI_DA_INVIARE.add(img)
             el.append([i, it['t'], [round(v, 1) for v in it['c']], it['o'], it['tags']])
         tb = sorted({f"{t}|{seq}" for (t, seq) in self.item_binds})
-        return {'items': el, 'tb': tb}
+        return {'items': el, 'tb': tb, 'sv': self._sv}
 
 
 class Text(Widget):
@@ -1391,6 +1397,10 @@ class _Player:
         """Linee e punti sopra il video, in frazioni del fotogramma: {'attivo', 'linee': [[x1,y1,x2,y2,colore,spessore]],
         'punti': [[x,y,colore,lettera]]}. Con 'attivo' il clic sul video non fa partire/fermare il video."""
         self._cmd('disegno', data=d)
+
+    def zone(self, d):
+        """Zone di alzata sopra il video: {'attivo', 'velo', 'poligoni': [[zona, colore, [x,y,...]]], 'bordi': [...]} in frazioni del fotogramma."""
+        self._cmd('zone', data=d)
 
     def audio_set_volume(self, v): self._cmd('volume', v=v)
     def audio_set_mute(self, m): self._cmd('mute', v=bool(m))

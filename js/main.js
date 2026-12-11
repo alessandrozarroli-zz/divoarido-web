@@ -336,6 +336,8 @@ let avvisatoSenzaLettore = false;
 function risolviVideo(path) {
   // clip introduttiva: sta sul sito stesso (img/StayTuned.mp4), non sul Drive; si vede anche dagli ospiti
   if (path === 'web://intro/StayTuned.mp4') return { url: 'img/StayTuned.mp4', nome: 'Intro' };
+  // PROVA IBRIDO: video di Hudl (link scritto nelle note del .dvw)
+  if (/^https:\/\/[a-z0-9]+\.cloudfront\.net\//i.test(path)) return { url: path, nome: path.split('/').pop() };
   const v = INDICE_VIDEO.get(path);
   if (!v) return null;
   if (drive.ospite && drive.scaduto()) return null;
@@ -633,7 +635,8 @@ async function montaDvw(cartella, silenzioso, allen) {
     // i file dei dati si scaricano subito, insieme alle partite
     const rxDati = rxDatiPer(allen);
     const figliDati = await pFigliDati;
-    const fileDati = figliDati.filter((x) => rxDati.test(x.name) && !/backup/i.test(x.name));
+    const fileDati = figliDati.filter((x) => rxDati.test(x.name) && !/backup/i.test(x.name))
+      .sort((a, b) => String(a.modifiedTime || '').localeCompare(String(b.modifiedTime || '')));       // l'ultimo scritto vince
     const pDati = fileDati.map((f) => scaricaM(f.id).catch((e) => { console.warn('dati non letti', f.name, e); return null; }));
     await motore.chiama('fs_svuota', path);
     let fatti = 0;
@@ -1032,7 +1035,8 @@ function salvaDato(path, testo) {
     // sezione Allenamenti: stessa cartella dati delle gare, nome con prefisso (altrimenti i due file si sovrascriverebbero)
     const info = FILE_DATI.get(path) || { cartellaId: cartellaDati(m), nome: (m.sez === 'allen' ? PREF_DATI_ALLEN : '') + nome, id: null };
     try {
-      const id = await drive.caricaFile(info.cartellaId, info.nome, testo, info.id);
+      let id = await drive.caricaFile(info.cartellaId, info.nome, testo, info.id);
+      if (!id && info.id && /DivoArido_allinea_/.test(info.nome)) id = await drive.caricaFile(info.cartellaId, info.nome, testo, null);
       if (id) { info.id = id; FILE_DATI.set(path, info); }
       else avviso('Attenzione: ' + info.nome + ' non salvato' + DOVE());
     } catch (e) { avviso('Attenzione: ' + info.nome + ' non salvato' + DOVE()); console.warn(e); }

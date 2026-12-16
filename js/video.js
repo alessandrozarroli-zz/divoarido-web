@@ -55,12 +55,45 @@ export class Video {
       case 'volume': if (v) v.volume = Math.max(0, Math.min(1, (o.v || 0) / 100)); break;
       case 'mute': if (v) v.muted = !!o.v; break;
       case 'rate': if (v) { v.playbackRate = o.v || 1; v.defaultPlaybackRate = o.v || 1; } break;   // il default fa restare la velocita' anche quando cambia il file (Slow)
+      case 'frame': this.passoFotogramma(p, o.dir >= 0 ? 1 : -1); break;                              // tasto «▶| Frame» (15/12/2026)
       case 'score': this.punteggio(p, o.data); break;
       case 'giocatore': this.giocatore(p, o.data); break;
       case 'release': if (v) { v.pause(); v.removeAttribute('src'); v.load(); v.parentElement?.remove(); } this.players.delete(o.id); break;
       case 'disegno': p.disegno = o.data || null; p.traccia = !!(o.data && o.data.attivo); this.disegna(p); break;
       case 'zone': p.zone = o.data || null; p.zoneAttive = !!(o.data && o.data.attivo); this.disegnaZone(p); break;
     }
+  }
+
+  // --- passo-fotogramma (15/12/2026) ---
+  // Il browser non ha «un fotogramma avanti»: si sposta il video di un passo (durata del fotogramma misurata sul video stesso con
+  // requestVideoFrameCallback; se il browser non la offre si suppone 25 fps). Si parte dal fotogramma che si vede (mediaTime) e non da currentTime,
+  // che in pausa puo' essere un po' avanti; 2% in piu' (avanti) o in meno (indietro) per cadare nel fotogramma giusto e non sul bordo.
+  osservaFotogrammi(p) {
+    const v = p.video;
+    if (!v || typeof v.requestVideoFrameCallback !== 'function') return;
+    v.addEventListener('loadstart', () => { p.passo = null; p.vfMedia = null; p.vfPres = null; });
+    const cb = (now, meta) => {
+      if (p.vfMedia != null && p.vfPres != null) {
+        const d = meta.mediaTime - p.vfMedia, n = meta.presentedFrames - p.vfPres;
+        if (n === 1 && d > 0.004 && d < 0.1) p.passo = p.passo ? Math.min(p.passo, d) : d;       // salti e ritorni (d grande o negativo) si scartano
+      }
+      p.vfMedia = meta.mediaTime; p.vfPres = meta.presentedFrames;
+      v.requestVideoFrameCallback(cb);
+    };
+    v.requestVideoFrameCallback(cb);
+  }
+
+  passoFotogramma(p, dir) {
+    const v = p.video;
+    if (!v || v.readyState < 2 || v.error) return;
+    if (!v.paused) v.pause();
+    const passo = p.passo || 1 / 25;
+    const base = (p.vfMedia != null && Math.abs(p.vfMedia - v.currentTime) < 0.3) ? p.vfMedia : v.currentTime;
+    const t = Math.max(0, base + (dir > 0 ? passo * 1.02 : -passo * 0.98));
+    v.addEventListener('seeked', () => {
+      this.ctx.invia({ a: 'player', id: p.id, state: 'Paused', ms: Math.round(v.currentTime * 1000) }, { silenzioso: true });       // il programma legge il tempo vero
+    }, { once: true });
+    v.currentTime = t;
   }
 
   // --- mappatura del campo e tracciamento (7/12/2026) ---
@@ -223,6 +256,7 @@ export class Video {
       dg.className = 'video-diag';
       box.append(v, msg, dg);
       p.box = box; p.video = v; p.msg = msg; p.diag = dg;
+      this.osservaFotogrammi(p);
       // tracciamento aperto: il clic sul video segna un punto e non deve far partire/fermare il video (il programma lo mette in pausa da se')
       v.addEventListener('click', (e) => { if (p.traccia || p.zoneAttive) e.preventDefault(); });
       v.addEventListener('playing', () => { if (p.candidato != null) p.candidatoBuono = p.candidato; p.storia = []; p.inizioProssima = 0; p.tentativiRete = 0; p.riproveApi = 0; clearTimeout(p.apiId); p.riprovaAttiva = false; clearTimeout(p.riprovaId); this.messaggio(p, ''); this.diagnostica(p, ''); this.stato(p, 'Playing'); });

@@ -1406,6 +1406,14 @@ class _Player:
     def audio_set_mute(self, m): self._cmd('mute', v=bool(m))
     def video_set_scale(self, s): pass
     def set_rate(self, r): self._cmd('rate', v=r)
+
+    def next_frame(self):
+        """Avanza di UN fotogramma (come VLC): il video resta in pausa. La pagina rimanda poi il tempo vero (evento 'seeked')."""
+        self._cmd('frame', dir=1)
+        if self.stato == _State.Playing: self.stato = _State.Paused
+
+    def get_fps(self): return 25.0          # il passo vero lo misura la pagina; qui serve solo per la compatibilita' con VLC
+
     def release(self):
         self._cmd('release')
         PLAYERS.pop(self.id, None)

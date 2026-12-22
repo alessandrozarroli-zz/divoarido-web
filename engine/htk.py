@@ -222,6 +222,11 @@ class Widget:
             w.dirty = True
             w = w.master
 
+    def web_classe(self, nome):
+        """Classe CSS per la pagina (solo web)."""
+        self.kw['classe'] = nome
+        self._tocca()
+
     # -- opzioni --
     def configure(self, cnf=None, **kw):
         if cnf is None and not kw:

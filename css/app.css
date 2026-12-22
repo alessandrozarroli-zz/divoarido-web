@@ -353,3 +353,31 @@ input[data-k="spinbox"] { padding: 1px 2px; }
 .ospite-fine { max-width: 460px; margin: 18vh auto 0; padding: 22px; text-align: center; background: #111a2e; border: 1px solid #3b4a63; border-radius: 12px; }
 .ospite-fine h2 { margin: 0 0 10px; }
 .ospite-fine p { margin: 0; line-height: 1.5; color: #cbd5e1; }
+
+/* ---------- Analisi e Report su tablet e telefono (22/12/2026): totali e classifiche ----------
+   Finestra a tutto schermo, menu di sinistra che si chiude, soglie chiuse, file di pulsanti che vanno a capo, tabella che scorre col dito
+   in tutte le direzioni con intestazioni, totale e colonna del nome fermi; A-/A+ per ingrandire. */
+.tocco .tk-finestra.ar-finestra:not(.tk-fullscreen) { left: 0 !important; top: 0 !important; width: 100% !important; height: 100% !important; border-radius: 0; resize: none; }
+.tocco .ar-finestra.ar-senza-menu .ar-menu { display: none !important; }
+.tocco .ar-finestra .ar-corpo, .tocco .ar-finestra .ar-corpo .tk-cont, .tocco .ar-finestra .ar-corpo .tk-cavita { min-width: 0 !important; }
+.tocco .ar-finestra .ar-corpo { overflow-y: auto; }
+.tocco .ar-finestra .ar-intesta { margin: 6px 8px 2px !important; }
+.tocco .ar-finestra .ar-intesta + .tk-cont, .tocco .ar-finestra .ar-intesta ~ .tk-cont { margin-left: 8px !important; margin-right: 8px !important; }
+.tocco .ar-riga { flex-wrap: wrap; height: auto !important; row-gap: 4px; flex: 0 0 auto !important; }
+.tocco .ar-riga .tk-cavita { flex-wrap: wrap; row-gap: 4px; }
+.tocco .ar-testo { white-space: pre-wrap !important; }
+.tocco .ar-soglie { display: none !important; }
+.tocco .ar-finestra.ar-soglie-aperte .ar-soglie { display: flex !important; overflow: auto; max-width: 100%; max-height: 45vh; flex: 0 0 auto !important; }
+.tocco .ar-tabella { min-height: 380px; flex: 1 0 380px !important; align-self: stretch !important; flex-direction: column !important; }
+.tocco .ar-tabella > .tab { display: block !important; align-self: stretch !important; width: auto !important; flex: 1 1 0 !important; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-x pan-y; }
+.tocco .ar-tabella .tab > * { zoom: var(--zoom-tabella, 1); }
+.tocco .ar-tabella .tab > .tab-testa { position: sticky; top: 0; z-index: 4; width: max-content !important; margin: 0 !important; }
+.tocco .ar-tabella .tab > .tab-area { display: block !important; width: max-content; height: auto !important; margin: 0 !important; }
+.tocco .ar-tabella .tab .tab-canvas { overflow: visible !important; width: max-content !important; height: auto !important; }
+.tocco .ar-tabella .tab .tab-corpo { width: max-content; }
+.tocco .ar-tabella .tab > .tab-piede { position: sticky; bottom: 0; z-index: 3; width: max-content !important; margin: 0 !important; }
+.tocco .ar-tabella .tab > .tk-cont:not(.tab-testa):not(.tab-area):not(.tab-piede) { width: max-content; margin: 0 !important; }
+.tocco .ar-tabella .tab .tab-fissa { position: sticky; left: 0; z-index: 2; box-shadow: 2px 0 0 #0b1220; }
+.ar-tasto { display: none; }
+.tocco .tk-azioni button.ar-tasto { display: inline-block; width: auto; min-width: 40px; height: 30px; padding: 0 8px; font-size: 14px; font-weight: bold; }
+.tocco .ar-finestra .tk-barra { height: 38px; }

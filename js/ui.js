@@ -224,6 +224,40 @@ function adattaElencoClip(f) {
   if (tocco()) f.riduciElenco(true);
   f.body.addEventListener('click', (e) => { if (tocco() && e.target.closest && e.target.closest('tr')) setTimeout(() => f.riduciElenco(true), 350); });
 }
+// ------------------------------------------------------------------------------------------
+// Analisi e Report su tablet e telefono (22/12/2026): pulsanti nella barra della finestra (menu, A-, A+) e «Soglie» che apre/chiude il riquadro
+// ------------------------------------------------------------------------------------------
+function zoomTabella(passo) {
+  let z = 1;
+  try { z = parseFloat(localStorage.getItem('vps_zoom_tabella')) || 1; } catch (e) {}
+  z = Math.min(1.6, Math.max(0.6, Math.round((z + passo) * 10) / 10));
+  try { localStorage.setItem('vps_zoom_tabella', String(z)); } catch (e) {}
+  document.documentElement.style.setProperty('--zoom-tabella', String(z));
+}
+zoomTabella(0);
+function adattaAnalisi() {
+  for (const menu of document.querySelectorAll('.ar-menu')) {
+    const box = menu.closest('.tk-finestra');
+    if (!box || box.classList.contains('ar-finestra')) continue;
+    box.classList.add('ar-finestra');
+    const az = box.querySelector('.tk-barra .tk-azioni');
+    if (!az) continue;
+    const tasto = (testo, titolo, fai) => { const b = document.createElement('button'); b.className = 'ar-tasto'; b.textContent = testo; b.title = titolo; b.onclick = fai; return b; };
+    az.prepend(tasto('☰ Menu', 'Mostra o nasconde il menu delle analisi', () => box.classList.toggle('ar-senza-menu')),
+      tasto('A−', 'Tabella più piccola', () => zoomTabella(-0.1)), tasto('A+', 'Tabella più grande', () => zoomTabella(0.1)));
+    box.addEventListener('click', (e) => {
+      if (!tocco() || !e.target.closest) return;
+      const b = e.target.closest('button');
+      if (b && b.textContent.includes('Soglie') && b.closest('.ar-riga')) {          // il riquadro si apre e si chiude qui, senza passare dal programma
+        e.stopPropagation(); box.classList.toggle('ar-soglie-aperte'); return;
+      }
+      const voce = e.target.closest('.ar-menu .tk-cliccabile');          // scelta una tabella, il menu si chiude e lascia spazio
+      if (voce && /CLASSIFICHE|TOTALI/.test(voce.textContent) && window.innerWidth < 1100) setTimeout(() => box.classList.add('ar-senza-menu'), 100);
+    }, true);
+  }
+}
+new MutationObserver(adattaAnalisi).observe(document.body, { childList: true, subtree: true });
+
 document.addEventListener('keydown', (e) => {
   if ((e.key !== 'l' && e.key !== 'L') || e.ctrlKey || e.metaKey || e.altKey) return;
   const t = e.target;
@@ -330,6 +364,7 @@ function disegna(node) {
 
 function stileBase(el, node, kw) {
   const s = el.style;
+  if (kw.classe) el.classList.add(kw.classe);
   const bg = colore(kw.bg || kw.background);
   s.backgroundColor = bg || '';
   const fg = colore(kw.fg || kw.foreground);
